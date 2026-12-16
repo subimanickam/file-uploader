@@ -62,25 +62,35 @@ export function FolderUploader({
     docType.normalizedCode.includes('attestation honneur') ||
     docType.normalizedAliases.some((alias) => alias.includes('attestation honneur'));
 
-  const isEnergyAudit = (docType: (typeof normalizedDocTypes)[number]) =>
-    docType.normalizedName.includes('energy audit') ||
-    docType.normalizedCode.includes('energy audit') ||
-    docType.normalizedName.includes('etude synthese') ||
-    docType.normalizedCode.includes('etude synthese') ||
-    docType.normalizedAliases.some(
-      (alias) =>
-        alias.includes('energy audit') ||
-        alias.includes('etude synthese') ||
-        alias.includes('audit energetique')
+  const isEnergyAudit = (docType: (typeof normalizedDocTypes)[number]) => {
+    const labels = [docType.normalizedName, docType.normalizedCode, ...docType.normalizedAliases];
+    return labels.some(
+      (label) =>
+        label === 'ea' ||
+        label.includes('energy audit') ||
+        label.includes('etude synthese') ||
+        label.includes('audit energetique')
     );
+  };
 
   const isAhFileName = (normalizedValue: string) => {
     const tokens = normalizedValue.split(' ').filter(Boolean);
     return tokens.includes('ah') || normalizedValue.includes('ah signee');
   };
 
-  const isEtudeSyntheseFileName = (normalizedValue: string) =>
-    normalizedValue.includes('etude synthese') || normalizedValue.includes('synthese etude');
+  const isEtudeSyntheseFileName = (normalizedValue: string) => {
+    const compact = normalizedValue.replace(/ /g, '');
+    const tokens = normalizedValue.split(' ').filter(Boolean);
+    return (
+      tokens[0] === 'ea' ||
+      normalizedValue === 'ea' ||
+      normalizedValue.includes('etude synthese') ||
+      normalizedValue.includes('synthese etude') ||
+      normalizedValue.includes('etude de synthese') ||
+      compact.includes('etudesynthese') ||
+      compact.includes('syntheseetude')
+    );
+  };
 
   const matchDocType = (value: string) => {
     const normalizedValue = normalizeText(value);
@@ -185,13 +195,9 @@ export function FolderUploader({
   const getGroupKey = (relativePath: string) => {
     const segments = relativePath.split(/[\\/]/).filter(Boolean);
     if (segments.length <= 1) return 'default';
-    const processIndex = segments.findIndex((segment) =>
-      allowedRootFolders.has(segment.toLowerCase())
-    );
-    if (processIndex >= 0) {
-      return segments[processIndex + 1] ?? 'default';
-    }
-    return segments[1] ?? 'default';
+    const parent = segments[segments.length - 2];
+    if (allowedRootFolders.has(parent.toLowerCase())) return 'default';
+    return parent;
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
