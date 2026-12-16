@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { FileUploadItem } from '@/types/upload';
 import { API_CONFIG } from '@/config/api';
 
@@ -8,6 +8,8 @@ export function useFileUploader() {
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const dossierTimeoutMs = 120000;
+  const stopRequestedRef = useRef(false);
+  const activeControllerRef = useRef<AbortController | null>(null);
 
   const addFiles = useCallback((newFiles: FileUploadItem[]) => {
     setUploadError(null);
@@ -18,6 +20,11 @@ export function useFileUploader() {
     setFiles([]);
     setUploadError(null);
     setUploadProgress(null);
+  }, []);
+
+  const stopUpload = useCallback(() => {
+    stopRequestedRef.current = true;
+    activeControllerRef.current?.abort();
   }, []);
 
   const uploadAll = async (processId: string, installerId: string, authToken: string) => {
@@ -34,6 +41,7 @@ export function useFileUploader() {
       return;
     }
 
+    stopRequestedRef.current = false;
     setUploading(true);
     setUploadError(null);
     const updated = [...files];
@@ -49,7 +57,12 @@ export function useFileUploader() {
     const groups = Object.values(groupedPending);
     const failures: string[] = [];
 
+    let stopped = false;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+      if (stopRequestedRef.current) {
+        stopped = true;
+        break;
+      }
       const group = groups[groupIndex];
       const dossier = group[0]?.file.groupKey || 'dossier';
       setUploadProgress(`Uploading dossier ${groupIndex + 1} of ${groups.length} (${dossier})`);
@@ -58,7 +71,17 @@ export function useFileUploader() {
       });
       setFiles([...updated]);
 
+      if (stopRequestedRef.current) {
+        stopped = true;
+        group.forEach(({ index }) => {
+          updated[index] = { ...updated[index], status: 'pending', progress: 0, error: undefined };
+        });
+        setFiles([...updated]);
+        break;
+      }
+
       const controller = new AbortController();
+      activeControllerRef.current = controller;
       const timer = window.setTimeout(() => controller.abort(), dossierTimeoutMs);
       try {
         const formData = new FormData();
@@ -92,6 +115,13 @@ export function useFileUploader() {
           updated[index] = { ...updated[index], status: 'success', progress: 100, error: undefined };
         });
       } catch (err: any) {
+        if (stopRequestedRef.current) {
+          stopped = true;
+          group.forEach(({ index }) => {
+            updated[index] = { ...updated[index], status: 'pending', progress: 0, error: undefined };
+          });
+          break;
+        }
         const message =
           err?.name === 'AbortError'
             ? 'Timed out after 2 minutes'
@@ -102,18 +132,32 @@ export function useFileUploader() {
         });
       } finally {
         window.clearTimeout(timer);
+        activeControllerRef.current = null;
         setFiles([...updated]);
       }
     }
 
+    stopRequestedRef.current = false;
     setUploadProgress(null);
     setUploadError(
-      failures.length > 0
-        ? `${failures.length} dossier(s) failed. ${failures.slice(0, 3).join(' | ')}`
-        : null
+      stopped
+        ? 'Upload stopped. Files already sent stay uploaded. Press Upload to continue the rest.'
+        : failures.length > 0
+          ? `${failures.length} dossier(s) failed. ${failures.slice(0, 3).join(' | ')}`
+          : null
     );
     setUploading(false);
   };
 
-  return { files, addFiles, clearFiles, uploadAll, uploading, uploadProgress, uploadError, setUploadError };
+  return {
+    files,
+    addFiles,
+    clearFiles,
+    uploadAll,
+    stopUpload,
+    uploading,
+    uploadProgress,
+    uploadError,
+    setUploadError,
+  };
 }

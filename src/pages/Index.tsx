@@ -6,7 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useProcessInfo } from '@/hooks/useProcessInfo';
 import { useFileUploader } from '@/hooks/useFileUploader';
 import { Button } from '@/components/ui/button';
-import { AlertCircle, CloudUpload, RotateCcw, Server } from 'lucide-react';
+import { AlertCircle, CloudUpload, RotateCcw, Server, Square } from 'lucide-react';
 
 const Index = () => {
   const {
@@ -21,8 +21,17 @@ const Index = () => {
     clearProcess,
   } = useProcessInfo();
   const { login, authLoading, authError } = useAuth();
-  const { files, addFiles, clearFiles, uploadAll, uploading, uploadProgress, uploadError, setUploadError } =
-    useFileUploader();
+  const {
+    files,
+    addFiles,
+    clearFiles,
+    uploadAll,
+    stopUpload,
+    uploading,
+    uploadProgress,
+    uploadError,
+    setUploadError,
+  } = useFileUploader();
   const [signedInUsers, setSignedInUsers] = useState<Array<{ email: string; token: string }>>([]);
   const [activeEmail, setActiveEmail] = useState('');
   const authToken = signedInUsers.find((user) => user.email === activeEmail)?.token ?? '';
@@ -254,6 +263,12 @@ const Index = () => {
                       ? 'All files uploaded'
                       : `Upload ${uploadableCount} file(s)`}
                 </Button>
+                {uploading && (
+                  <Button variant="destructive" onClick={stopUpload}>
+                    <Square className="h-4 w-4 mr-2" />
+                    Stop
+                  </Button>
+                )}
                 <Button variant="outline" onClick={handleReset} disabled={uploading}>
                   <RotateCcw className="h-4 w-4" />
                 </Button>
