@@ -280,6 +280,11 @@ export function useProcessInfo() {
     }
   };
 
+  const clearProcess = () => {
+    setProcessInfo(null);
+    setError(null);
+  };
+
   return {
     processInfo,
     installerOptions,
@@ -289,5 +294,6 @@ export function useProcessInfo() {
     error,
     fetchProcessInfo,
     fetchProcessCatalog,
+    clearProcess,
   };
 }

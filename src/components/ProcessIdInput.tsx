@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -14,7 +14,9 @@ interface Props {
   onSubmit: (payload: { processId: string; installerId: string; installerName: string }) => void;
   installerOptions: InstallerOption[];
   processOptions: ProcessOption[];
-  signedIn: boolean;
+  signedInUsers: string[];
+  activeEmail: string;
+  onSwitchUser: (email: string) => void;
   loading: boolean;
 }
 
@@ -23,7 +25,9 @@ export function ProcessIdInput({
   onSubmit,
   installerOptions,
   processOptions,
-  signedIn,
+  signedInUsers,
+  activeEmail,
+  onSwitchUser,
   loading,
 }: Props) {
   const [processId, setProcessId] = useState('');
@@ -31,6 +35,11 @@ export function ProcessIdInput({
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [clientCode, setClientCode] = useState('');
+
+  useEffect(() => {
+    setInstallerId('');
+    setProcessId('');
+  }, [activeEmail]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,12 +71,29 @@ export function ProcessIdInput({
       process.installerId === installerId
   );
 
+  const signedIn = signedInUsers.length > 0;
+
   return (
     <div className="space-y-4">
+      {signedIn && (
+        <Select value={activeEmail} onValueChange={onSwitchUser}>
+          <SelectTrigger className="h-12">
+            <SelectValue placeholder="Signed-in user..." />
+          </SelectTrigger>
+          <SelectContent>
+            {signedInUsers.map((signedInEmail) => (
+              <SelectItem key={signedInEmail} value={signedInEmail}>
+                {signedInEmail}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       <form onSubmit={handleLoginSubmit} className="grid gap-3 md:grid-cols-2">
         <Input
-          type="email"
-          placeholder="Email..."
+          type="text"
+          autoComplete="username"
+          placeholder="Email or username..."
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="h-12 text-base bg-card border-border focus-visible:ring-primary"
@@ -87,7 +113,13 @@ export function ProcessIdInput({
         />
         <Button type="submit" disabled={!email.trim() || !password.trim() || loading} className="h-12 px-6">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-          <span className="ml-2">{signedIn ? 'Re-sign in' : 'Sign in'}</span>
+          <span className="ml-2">
+            {signedInUsers.some((signedInEmail) => signedInEmail === email.trim())
+              ? 'Re-sign in'
+              : signedIn
+                ? 'Add user'
+                : 'Sign in'}
+          </span>
         </Button>
       </form>
 

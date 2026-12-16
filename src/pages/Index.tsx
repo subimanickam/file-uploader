@@ -18,11 +18,14 @@ const Index = () => {
     error,
     fetchProcessInfo,
     fetchProcessCatalog,
+    clearProcess,
   } = useProcessInfo();
   const { login, authLoading, authError } = useAuth();
   const { files, addFiles, clearFiles, uploadAll, uploading, uploadError, setUploadError } =
     useFileUploader();
-  const [authToken, setAuthToken] = useState('');
+  const [signedInUsers, setSignedInUsers] = useState<Array<{ email: string; token: string }>>([]);
+  const [activeEmail, setActiveEmail] = useState('');
+  const authToken = signedInUsers.find((user) => user.email === activeEmail)?.token ?? '';
   const [selectionDebug, setSelectionDebug] = useState<{
     totalSelected: number;
     matched: number;
@@ -33,7 +36,6 @@ const Index = () => {
   const uploadableCount = files.filter(
     (file) => file.status === 'pending' || file.status === 'error'
   ).length;
-  const signedIn = Boolean(authToken);
 
   const handleSignIn = async ({
     email,
@@ -47,12 +49,28 @@ const Index = () => {
     clearFiles();
     try {
       const token = await login({ email, password, clientCode });
-      setAuthToken(token);
+      setSignedInUsers((current) => {
+        const withoutCurrent = current.filter((user) => user.email !== email);
+        return [...withoutCurrent, { email, token }];
+      });
+      setActiveEmail(email);
+      clearProcess();
       setSelectedInstallerName('');
       await fetchProcessCatalog(token);
     } catch {
-      setAuthToken('');
+      // A failed attempt leaves users who already signed in unchanged.
     }
+  };
+
+  const handleSwitchUser = async (email: string) => {
+    const user = signedInUsers.find((signedInUser) => signedInUser.email === email);
+    if (!user) return;
+    setActiveEmail(email);
+    clearFiles();
+    clearProcess();
+    setSelectedInstallerName('');
+    setUploadError(null);
+    await fetchProcessCatalog(user.token);
   };
 
   const handleProcessLookup = ({
@@ -136,7 +154,9 @@ const Index = () => {
             onSubmit={handleProcessLookup}
             installerOptions={installerOptions}
             processOptions={processOptions}
-            signedIn={signedIn}
+            signedInUsers={signedInUsers.map((user) => user.email)}
+            activeEmail={activeEmail}
+            onSwitchUser={handleSwitchUser}
             loading={loading || loadingCatalog || authLoading}
           />
           {(authError || error) && (
