@@ -91,6 +91,12 @@ export function ProcessIdInput({
       )}
       <form onSubmit={handleLoginSubmit} className="grid gap-3 md:grid-cols-2">
         <Input
+          placeholder="Client Code..."
+          value={clientCode}
+          onChange={(e) => setClientCode(e.target.value)}
+          className="h-12 text-base bg-card border-border focus-visible:ring-primary md:col-span-2"
+        />
+        <Input
           type="text"
           autoComplete="username"
           placeholder="Email or username..."
@@ -103,12 +109,6 @@ export function ProcessIdInput({
           placeholder="Password..."
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          className="h-12 text-base bg-card border-border focus-visible:ring-primary"
-        />
-        <Input
-          placeholder="Client Code (optional)..."
-          value={clientCode}
-          onChange={(e) => setClientCode(e.target.value)}
           className="h-12 text-base bg-card border-border focus-visible:ring-primary"
         />
         <Button type="submit" disabled={!email.trim() || !password.trim() || loading} className="h-12 px-6">
