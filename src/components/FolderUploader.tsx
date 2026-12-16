@@ -1,0 +1,232 @@
+import { useRef } from 'react';
+import { Button } from '@/components/ui/button';
+import { Upload } from 'lucide-react';
+import { DocType, FileUploadItem } from '@/types/upload';
+
+interface Props {
+  processId: string;
+  processCode?: string;
+  docTypes: DocType[];
+  onFilesSelected: (files: FileUploadItem[]) => void;
+  onSelectionDebug?: (debug: {
+    totalSelected: number;
+    matched: number;
+    unmatched: Array<{ fileName: string; normalized: string }>;
+  }) => void;
+}
+
+export function FolderUploader({
+  processId,
+  processCode,
+  docTypes,
+  onFilesSelected,
+  onSelectionDebug,
+}: Props) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const allowedRootFolders = new Set(
+    [processId, processCode]
+      .filter(Boolean)
+      .map((value) => String(value).toLowerCase())
+  );
+  const normalizeText = (value: string) =>
+    value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+  const normalizedDocTypes = docTypes.map((docType) => ({
+    id: docType.id,
+    code: docType.code,
+    normalizedCode: normalizeText(docType.code),
+    normalizedName: normalizeText(docType.name),
+    normalizedAliases: (docType.aliases ?? [])
+      .map((alias) => normalizeText(alias))
+      .filter(Boolean),
+  }));
+
+  const computeTokenScore = (left: string, right: string) => {
+    const leftTokens = new Set(left.split(' ').filter(Boolean));
+    const rightTokens = new Set(right.split(' ').filter(Boolean));
+    if (leftTokens.size === 0 || rightTokens.size === 0) return 0;
+    let overlap = 0;
+    leftTokens.forEach((token) => {
+      if (rightTokens.has(token)) overlap += 1;
+    });
+    return overlap / Math.max(leftTokens.size, rightTokens.size);
+  };
+
+  const isAttestationHonneur = (docType: (typeof normalizedDocTypes)[number]) =>
+    docType.normalizedName.includes('attestation honneur') ||
+    docType.normalizedCode.includes('attestation honneur') ||
+    docType.normalizedAliases.some((alias) => alias.includes('attestation honneur'));
+
+  const isAhFileName = (normalizedValue: string) => {
+    const tokens = normalizedValue.split(' ').filter(Boolean);
+    return tokens.includes('ah') || normalizedValue.includes('ah signee');
+  };
+
+  const matchDocType = (value: string) => {
+    const normalizedValue = normalizeText(value);
+    if (isAhFileName(normalizedValue)) {
+      const attestationHonneur = normalizedDocTypes.find(isAttestationHonneur);
+      if (attestationHonneur) return attestationHonneur;
+    }
+
+    const exactMatch = normalizedDocTypes.find(
+      (docType) =>
+        docType.normalizedCode === normalizedValue ||
+        docType.normalizedName === normalizedValue ||
+        docType.normalizedAliases.includes(normalizedValue)
+    );
+    if (exactMatch) return exactMatch;
+
+    const containsMatch = normalizedDocTypes.find(
+      (docType) =>
+        normalizedValue.includes(docType.normalizedName) ||
+        docType.normalizedName.includes(normalizedValue) ||
+        docType.normalizedAliases.some(
+          (alias) => normalizedValue.includes(alias) || alias.includes(normalizedValue)
+        )
+    );
+    if (containsMatch) return containsMatch;
+
+    let bestMatch: (typeof normalizedDocTypes)[number] | null = null;
+    let bestScore = 0;
+    for (const docType of normalizedDocTypes) {
+      const candidates = [docType.normalizedName, docType.normalizedCode, ...docType.normalizedAliases];
+      for (const candidate of candidates) {
+        const score = computeTokenScore(normalizedValue, candidate);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = docType;
+        }
+      }
+    }
+    return bestScore >= 0.6 ? bestMatch : undefined;
+  };
+
+  const getDocTypeFromFileNamePrefix = (fileName: string) => {
+    const separators = ['-', '_'];
+    for (const separator of separators) {
+      const [prefix] = fileName.split(separator);
+      if (!prefix) continue;
+      const matched = matchDocType(prefix);
+      if (matched) return matched;
+    }
+    return null;
+  };
+
+  const getDocTypeFromFileName = (fileName: string) => {
+    const baseName = fileName.replace(/\.[^.]+$/, '');
+    const matched = matchDocType(baseName);
+    return matched ?? null;
+  };
+
+  const findDocTypeCode = (relativePath: string) => {
+    const segments = relativePath.split(/[\\/]/).filter(Boolean);
+    if (segments.length === 0) return null;
+
+    const processIndex = segments.findIndex((segment) =>
+      allowedRootFolders.has(segment.toLowerCase())
+    );
+    const candidateSegments = processIndex >= 0 ? segments.slice(processIndex + 1) : segments;
+
+    if (candidateSegments.length === 0) return null;
+
+    for (const segment of candidateSegments) {
+      const matched = matchDocType(segment);
+      if (matched) return matched;
+    }
+
+    const fileName = candidateSegments[candidateSegments.length - 1];
+    const fromPrefix = getDocTypeFromFileNamePrefix(fileName);
+    if (fromPrefix) return fromPrefix;
+    const fromFileName = getDocTypeFromFileName(fileName);
+    if (fromFileName) return fromFileName;
+
+    return null;
+  };
+
+  const getGroupKey = (relativePath: string) => {
+    const segments = relativePath.split(/[\\/]/).filter(Boolean);
+    if (segments.length <= 1) return 'default';
+    const processIndex = segments.findIndex((segment) =>
+      allowedRootFolders.has(segment.toLowerCase())
+    );
+    if (processIndex >= 0) {
+      return segments[processIndex + 1] ?? 'default';
+    }
+    return segments[1] ?? 'default';
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList) return;
+
+    const items: FileUploadItem[] = [];
+    const unmatched: Array<{ fileName: string; normalized: string }> = [];
+
+    for (let i = 0; i < fileList.length; i++) {
+      const file = fileList[i];
+      const path = (file as any).webkitRelativePath || file.name;
+      const fromFileName = getDocTypeFromFileName(file.name);
+      const docTypeCode = fromFileName ?? findDocTypeCode(path);
+      if (!docTypeCode) {
+        unmatched.push({
+          fileName: file.name,
+          normalized: normalizeText(file.name.replace(/\.[^.]+$/, '')),
+        });
+        continue;
+      }
+
+      items.push({
+        file,
+        docTypeId: docTypeCode.id,
+        docTypeCode: docTypeCode.code,
+        groupKey: getGroupKey(path),
+        status: 'pending',
+        progress: 0,
+      });
+    }
+
+    onSelectionDebug?.({
+      totalSelected: fileList.length,
+      matched: items.length,
+      unmatched: unmatched.slice(0, 20),
+    });
+    onFilesSelected(items);
+    if (inputRef.current) inputRef.current.value = '';
+  };
+
+  return (
+    <div className="space-y-3">
+      <input
+        ref={inputRef}
+        type="file"
+        // @ts-ignore - webkitdirectory is not in standard types
+        webkitdirectory=""
+        multiple
+        onChange={handleChange}
+        className="hidden"
+      />
+      <Button
+        variant="outline"
+        className="w-full h-24 border-dashed border-2 hover:border-primary hover:bg-primary/5 transition-colors"
+        onClick={() => inputRef.current?.click()}
+      >
+        <div className="flex flex-col items-center gap-2">
+          <Upload className="h-6 w-6 text-muted-foreground" />
+          <div className="text-sm text-muted-foreground">
+            Select folder: <span className="font-mono text-foreground">{processId}/</span>
+          </div>
+        </div>
+      </Button>
+
+      <p className="text-xs text-muted-foreground">
+        Expected structure: <span className="font-mono">{processId}/{'{any folders}'}/{'{docTypeName}'}.{'{ext}'}</span>
+      </p>
+    </div>
+  );
+}

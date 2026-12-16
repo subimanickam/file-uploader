@@ -1,0 +1,246 @@
+import { useEffect, useRef, useState } from 'react';
+import { ProcessIdInput } from '@/components/ProcessIdInput';
+import { DocTypeCard } from '@/components/DocTypeCard';
+import { FolderUploader } from '@/components/FolderUploader';
+import { useAuth } from '@/hooks/useAuth';
+import { useProcessInfo } from '@/hooks/useProcessInfo';
+import { useFileUploader } from '@/hooks/useFileUploader';
+import { Button } from '@/components/ui/button';
+import { AlertCircle, CloudUpload, RotateCcw, Server } from 'lucide-react';
+
+const Index = () => {
+  const {
+    processInfo,
+    installerOptions,
+    processOptions,
+    loading,
+    loadingCatalog,
+    error,
+    fetchProcessInfo,
+    fetchProcessCatalog,
+  } = useProcessInfo();
+  const { login, authLoading, authError } = useAuth();
+  const { files, addFiles, clearFiles, uploadAll, uploading, uploadError, setUploadError } =
+    useFileUploader();
+  const [authToken, setAuthToken] = useState('');
+  const [selectionDebug, setSelectionDebug] = useState<{
+    totalSelected: number;
+    matched: number;
+    unmatched: Array<{ fileName: string; normalized: string }>;
+  } | null>(null);
+  const [selectedInstallerName, setSelectedInstallerName] = useState('');
+  const autoUploadRequestedRef = useRef(false);
+  const uploadableCount = files.filter(
+    (file) => file.status === 'pending' || file.status === 'error'
+  ).length;
+  const signedIn = Boolean(authToken);
+
+  const handleSignIn = async ({
+    email,
+    password,
+    clientCode,
+  }: {
+    email: string;
+    password: string;
+    clientCode?: string;
+  }) => {
+    clearFiles();
+    try {
+      const token = await login({ email, password, clientCode });
+      setAuthToken(token);
+      setSelectedInstallerName('');
+      await fetchProcessCatalog(token);
+    } catch {
+      setAuthToken('');
+    }
+  };
+
+  const handleProcessLookup = ({
+    processId,
+    installerId,
+    installerName,
+  }: {
+    processId: string;
+    installerId: string;
+    installerName: string;
+  }) => {
+    if (!authToken) return;
+    clearFiles();
+    setSelectedInstallerName(installerName);
+    fetchProcessInfo(processId, installerId, authToken);
+  };
+
+  const handleUpload = () => {
+    if (!processInfo || !authToken) return;
+    if (uploadableCount === 0) {
+      setUploadError('All matched files are already uploaded.');
+      return;
+    }
+    setUploadError(null);
+    uploadAll(processInfo.processId, processInfo.installerId, authToken);
+  };
+
+  const handleFilesSelected = (newFiles: typeof files) => {
+    if (newFiles.length === 0) {
+      setUploadError(
+        'No files matched required doc types. Use .../docTypeName.pdf (filename should match backend doc name/code/alias).'
+      );
+      return;
+    }
+    addFiles(newFiles);
+    setUploadError(null);
+    autoUploadRequestedRef.current = true;
+  };
+
+  const handleReset = () => {
+    clearFiles();
+  };
+
+  useEffect(() => {
+    if (!processInfo || !authToken || uploading || !autoUploadRequestedRef.current) return;
+    const hasPendingFiles = files.some((file) => file.status === 'pending');
+    if (!hasPendingFiles) return;
+
+    autoUploadRequestedRef.current = false;
+    uploadAll(processInfo.processId, processInfo.installerId, authToken);
+  }, [authToken, files, processInfo, uploadAll, uploading]);
+
+  return (
+    <div className="min-h-screen bg-background">
+      {/* Header */}
+      <header className="border-b border-border bg-card">
+        <div className="container max-w-4xl py-6">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-lg bg-primary flex items-center justify-center">
+              <CloudUpload className="h-5 w-5 text-primary-foreground" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-foreground">File Upload Automation</h1>
+              <p className="text-sm text-muted-foreground">
+                Upload documents to S3 based on process configuration
+              </p>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="container max-w-4xl py-8 space-y-8">
+        {/* Step 1: Process ID */}
+        <section className="space-y-3">
+          <div className="flex items-center gap-2">
+            <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">1</span>
+            <h2 className="font-semibold text-foreground">Sign in, then select installer + process</h2>
+          </div>
+          <ProcessIdInput
+            onLogin={handleSignIn}
+            onSubmit={handleProcessLookup}
+            installerOptions={installerOptions}
+            processOptions={processOptions}
+            signedIn={signedIn}
+            loading={loading || loadingCatalog || authLoading}
+          />
+          {(authError || error) && (
+            <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-lg p-3">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              {authError ?? error}
+            </div>
+          )}
+        </section>
+
+        {/* Step 2: Process Info */}
+        {processInfo && (
+          <section className="space-y-3 animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center gap-2">
+              <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">2</span>
+              <h2 className="font-semibold text-foreground">Process Configuration</h2>
+            </div>
+
+            <div className="flex items-center gap-2 text-sm text-muted-foreground bg-muted rounded-lg p-3">
+              <Server className="h-4 w-4 shrink-0" />
+              <span>
+                Installer:{' '}
+                <span className="font-semibold text-foreground">
+                  {selectedInstallerName || processInfo.installerId}
+                </span>
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {processInfo.docTypes.map((dt) => (
+                <DocTypeCard
+                  key={dt.id}
+                  docType={dt}
+                  files={files.filter((f) => f.docTypeCode === dt.code)}
+                />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* Step 3: Upload */}
+        {processInfo && (
+          <section className="space-y-3 animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center gap-2">
+              <span className="h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">3</span>
+              <h2 className="font-semibold text-foreground">Select & Upload Files</h2>
+            </div>
+
+            <FolderUploader
+              processId={processInfo.processId}
+              processCode={processInfo.processCode}
+              docTypes={processInfo.docTypes}
+              onFilesSelected={handleFilesSelected}
+              onSelectionDebug={setSelectionDebug}
+            />
+            {uploadError && (
+              <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-lg p-3">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                {uploadError}
+              </div>
+            )}
+            {selectionDebug && (
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs text-muted-foreground space-y-1">
+                <div>
+                  Selected: <span className="font-mono text-foreground">{selectionDebug.totalSelected}</span> |
+                  Matched: <span className="font-mono text-foreground"> {selectionDebug.matched}</span> |
+                  Unmatched: <span className="font-mono text-foreground"> {selectionDebug.totalSelected - selectionDebug.matched}</span>
+                </div>
+                {selectionDebug.unmatched.length > 0 && (
+                  <div className="max-h-32 overflow-auto space-y-0.5">
+                    {selectionDebug.unmatched.map((item, index) => (
+                      <div key={`${item.fileName}-${index}`} className="font-mono">
+                        {item.fileName} {' -> '} {item.normalized}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {files.length > 0 && (
+              <div className="flex gap-3">
+                <Button
+                  onClick={handleUpload}
+                  disabled={uploading || uploadableCount === 0}
+                  className="flex-1"
+                >
+                  <CloudUpload className="h-4 w-4 mr-2" />
+                  {uploading
+                    ? 'Uploading...'
+                    : uploadableCount === 0
+                      ? 'All files uploaded'
+                      : `Upload ${uploadableCount} file(s)`}
+                </Button>
+                <Button variant="outline" onClick={handleReset} disabled={uploading}>
+                  <RotateCcw className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+};
+
+export default Index;
