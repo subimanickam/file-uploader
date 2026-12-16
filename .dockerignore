@@ -1,0 +1,9 @@
+node_modules
+dist
+release
+.git
+.env
+.env.*
+*.md
+playwright-report
+test-results
