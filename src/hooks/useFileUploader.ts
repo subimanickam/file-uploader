@@ -5,7 +5,9 @@ import { API_CONFIG } from '@/config/api';
 export function useFileUploader() {
   const [files, setFiles] = useState<FileUploadItem[]>([]);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const dossierTimeoutMs = 120000;
 
   const addFiles = useCallback((newFiles: FileUploadItem[]) => {
     setUploadError(null);
@@ -15,6 +17,7 @@ export function useFileUploader() {
   const clearFiles = useCallback(() => {
     setFiles([]);
     setUploadError(null);
+    setUploadProgress(null);
   }, []);
 
   const uploadAll = async (processId: string, installerId: string, authToken: string) => {
@@ -34,25 +37,30 @@ export function useFileUploader() {
     setUploading(true);
     setUploadError(null);
     const updated = [...files];
-    pendingIndexes.forEach(({ index }) => {
-      updated[index] = { ...updated[index], status: 'uploading', progress: 0, error: undefined };
-    });
-    setFiles([...updated]);
+    const groupedPending = pendingIndexes.reduce(
+      (acc, current) => {
+        const key = current.file.groupKey || 'default';
+        if (!acc[key]) acc[key] = [];
+        acc[key].push(current);
+        return acc;
+      },
+      {} as Record<string, typeof pendingIndexes>
+    );
+    const groups = Object.values(groupedPending);
+    const failures: string[] = [];
 
-    try {
-      const groupedPending = pendingIndexes.reduce(
-        (acc, current) => {
-          const key = current.file.groupKey || 'default';
-          if (!acc[key]) acc[key] = [];
-          acc[key].push(current);
-          return acc;
-        },
-        {} as Record<string, typeof pendingIndexes>
-      );
+    for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+      const group = groups[groupIndex];
+      const dossier = group[0]?.file.groupKey || 'dossier';
+      setUploadProgress(`Uploading dossier ${groupIndex + 1} of ${groups.length} (${dossier})`);
+      group.forEach(({ index }) => {
+        updated[index] = { ...updated[index], status: 'uploading', progress: 0, error: undefined };
+      });
+      setFiles([...updated]);
 
-      const groups = Object.values(groupedPending);
-
-      for (const group of groups) {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), dossierTimeoutMs);
+      try {
         const formData = new FormData();
         const documents = group.map(({ file }, fileIndex) => {
           formData.append('files', file.file);
@@ -61,13 +69,14 @@ export function useFileUploader() {
             file_index: fileIndex,
           };
         });
-
-        const uploadData = {
-          process_id: processId,
-          installer_id: installerId,
-          documents,
-        };
-        formData.append('upload_data', JSON.stringify(uploadData));
+        formData.append(
+          'upload_data',
+          JSON.stringify({
+            process_id: processId,
+            installer_id: installerId,
+            documents,
+          })
+        );
 
         const uploadRes = await fetch(`${API_CONFIG.baseUrl}${API_CONFIG.uploadEndpoint}`, {
           method: 'POST',
@@ -75,29 +84,36 @@ export function useFileUploader() {
             Authorization: `Bearer ${authToken}`,
           },
           body: formData,
+          signal: controller.signal,
         });
         if (!uploadRes.ok) throw new Error(`Upload failed (${uploadRes.status})`);
 
         group.forEach(({ index }) => {
           updated[index] = { ...updated[index], status: 'success', progress: 100, error: undefined };
         });
+      } catch (err: any) {
+        const message =
+          err?.name === 'AbortError'
+            ? 'Timed out after 2 minutes'
+            : err?.message || 'Upload failed';
+        failures.push(`${dossier}: ${message}`);
+        group.forEach(({ index }) => {
+          updated[index] = { ...updated[index], status: 'error', error: message };
+        });
+      } finally {
+        window.clearTimeout(timer);
         setFiles([...updated]);
       }
-    } catch (err: any) {
-      const message = err.message || 'Upload failed';
-      setUploadError(message);
-      pendingIndexes.forEach(({ index }) => {
-        updated[index] = {
-          ...updated[index],
-          status: 'error',
-          error: message,
-        };
-      });
-      setFiles([...updated]);
-    } finally {
-      setUploading(false);
     }
+
+    setUploadProgress(null);
+    setUploadError(
+      failures.length > 0
+        ? `${failures.length} dossier(s) failed. ${failures.slice(0, 3).join(' | ')}`
+        : null
+    );
+    setUploading(false);
   };
 
-  return { files, addFiles, clearFiles, uploadAll, uploading, uploadError, setUploadError };
+  return { files, addFiles, clearFiles, uploadAll, uploading, uploadProgress, uploadError, setUploadError };
 }

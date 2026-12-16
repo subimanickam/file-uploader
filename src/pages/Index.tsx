@@ -21,7 +21,7 @@ const Index = () => {
     clearProcess,
   } = useProcessInfo();
   const { login, authLoading, authError } = useAuth();
-  const { files, addFiles, clearFiles, uploadAll, uploading, uploadError, setUploadError } =
+  const { files, addFiles, clearFiles, uploadAll, uploading, uploadProgress, uploadError, setUploadError } =
     useFileUploader();
   const [signedInUsers, setSignedInUsers] = useState<Array<{ email: string; token: string }>>([]);
   const [activeEmail, setActiveEmail] = useState('');
@@ -212,6 +212,9 @@ const Index = () => {
               onFilesSelected={handleFilesSelected}
               onSelectionDebug={setSelectionDebug}
             />
+            {uploadProgress && (
+              <div className="text-sm text-muted-foreground bg-muted rounded-lg p-3">{uploadProgress}</div>
+            )}
             {uploadError && (
               <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-lg p-3">
                 <AlertCircle className="h-4 w-4 shrink-0" />
@@ -246,7 +249,7 @@ const Index = () => {
                 >
                   <CloudUpload className="h-4 w-4 mr-2" />
                   {uploading
-                    ? 'Uploading...'
+                    ? uploadProgress ?? 'Uploading...'
                     : uploadableCount === 0
                       ? 'All files uploaded'
                       : `Upload ${uploadableCount} file(s)`}

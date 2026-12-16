@@ -62,16 +62,41 @@ export function FolderUploader({
     docType.normalizedCode.includes('attestation honneur') ||
     docType.normalizedAliases.some((alias) => alias.includes('attestation honneur'));
 
+  const isEnergyAudit = (docType: (typeof normalizedDocTypes)[number]) =>
+    docType.normalizedName.includes('energy audit') ||
+    docType.normalizedCode.includes('energy audit') ||
+    docType.normalizedName.includes('etude synthese') ||
+    docType.normalizedCode.includes('etude synthese') ||
+    docType.normalizedAliases.some(
+      (alias) =>
+        alias.includes('energy audit') ||
+        alias.includes('etude synthese') ||
+        alias.includes('audit energetique')
+    );
+
   const isAhFileName = (normalizedValue: string) => {
     const tokens = normalizedValue.split(' ').filter(Boolean);
     return tokens.includes('ah') || normalizedValue.includes('ah signee');
   };
+
+  const isEtudeSyntheseFileName = (normalizedValue: string) =>
+    normalizedValue.includes('etude synthese') || normalizedValue.includes('synthese etude');
 
   const matchDocType = (value: string) => {
     const normalizedValue = normalizeText(value);
     if (isAhFileName(normalizedValue)) {
       const attestationHonneur = normalizedDocTypes.find(isAttestationHonneur);
       if (attestationHonneur) return attestationHonneur;
+    }
+
+    if (isEtudeSyntheseFileName(normalizedValue)) {
+      const energyAudit =
+        normalizedDocTypes.find(
+          (docType) =>
+            docType.normalizedName.includes('etude synthese') ||
+            docType.normalizedCode.includes('etude synthese')
+        ) ?? normalizedDocTypes.find(isEnergyAudit);
+      if (energyAudit) return energyAudit;
     }
 
     const exactMatch = normalizedDocTypes.find(
@@ -118,10 +143,18 @@ export function FolderUploader({
     return null;
   };
 
-  const getDocTypeFromFileName = (fileName: string) => {
+  const documentLabel = (fileName: string) => {
     const baseName = fileName.replace(/\.[^.]+$/, '');
-    const matched = matchDocType(baseName);
-    return matched ?? null;
+    const head = baseName.split(/\s+-\s+/)[0] ?? baseName;
+    return head.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  };
+
+  const getDocTypeFromFileName = (fileName: string) => {
+    const label = documentLabel(fileName);
+    const fromLabel = label ? matchDocType(label) : undefined;
+    if (fromLabel) return fromLabel;
+    const baseName = fileName.replace(/\.[^.]+$/, '');
+    return matchDocType(baseName) ?? null;
   };
 
   const findDocTypeCode = (relativePath: string) => {
