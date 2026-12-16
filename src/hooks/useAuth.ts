@@ -33,7 +33,16 @@ export function useAuth() {
       });
 
       if (!response.ok) {
-        throw new Error(`Authentication failed (${response.status})`);
+        let detail = '';
+        try {
+          const body = await response.json();
+          detail = body.message || body.detail || body.error || '';
+          if (typeof detail !== 'string') detail = '';
+        } catch {
+          detail = '';
+        }
+        const suffix = detail ? `: ${detail}` : '';
+        throw new Error(`Authentication failed (${response.status})${suffix}`);
       }
 
       const data: LoginResponse = await response.json();
