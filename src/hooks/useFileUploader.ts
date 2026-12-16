@@ -8,8 +8,19 @@ export function useFileUploader() {
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const dossierTimeoutMs = 120000;
+  const defaultRetryAfterSeconds = 60;
   const stopRequestedRef = useRef(false);
   const activeControllerRef = useRef<AbortController | null>(null);
+
+  const waitForRetry = (ms: number) =>
+    new Promise<void>((resolve) => {
+      const end = Date.now() + ms;
+      const tick = () => {
+        if (stopRequestedRef.current || Date.now() >= end) return resolve();
+        window.setTimeout(tick, 250);
+      };
+      tick();
+    });
 
   const addFiles = useCallback((newFiles: FileUploadItem[]) => {
     setUploadError(null);
@@ -80,9 +91,6 @@ export function useFileUploader() {
         break;
       }
 
-      const controller = new AbortController();
-      activeControllerRef.current = controller;
-      const timer = window.setTimeout(() => controller.abort(), dossierTimeoutMs);
       try {
         const formData = new FormData();
         const documents = group.map(({ file }, fileIndex) => {
@@ -101,15 +109,48 @@ export function useFileUploader() {
           })
         );
 
-        const uploadRes = await fetch(`${API_CONFIG.baseUrl}${API_CONFIG.uploadEndpoint}`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: formData,
-          signal: controller.signal,
-        });
-        if (!uploadRes.ok) throw new Error(`Upload failed (${uploadRes.status})`);
+        // A 429 (queue full or rate limited) means CEE created nothing, so resending is safe.
+        const postDossier = async (): Promise<Response> => {
+          for (;;) {
+            const controller = new AbortController();
+            activeControllerRef.current = controller;
+            const timer = window.setTimeout(() => controller.abort(), dossierTimeoutMs);
+            let response: Response;
+            try {
+              response = await fetch(`${API_CONFIG.baseUrl}${API_CONFIG.uploadEndpoint}`, {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${authToken}`,
+                },
+                body: formData,
+                signal: controller.signal,
+              });
+            } finally {
+              window.clearTimeout(timer);
+              activeControllerRef.current = null;
+            }
+            if (response.status !== 429) return response;
+
+            const retryAfter = Number(response.headers.get('Retry-After'));
+            const waitSeconds =
+              Number.isFinite(retryAfter) && retryAfter > 0
+                ? Math.min(Math.max(retryAfter, 5), 300)
+                : defaultRetryAfterSeconds;
+            setUploadProgress(
+              `CEE queue is full. Waiting ${waitSeconds}s, then retrying dossier ${groupIndex + 1} of ${groups.length} (${dossier})`
+            );
+            await waitForRetry(waitSeconds * 1000);
+            if (stopRequestedRef.current) throw new DOMException('Upload stopped', 'AbortError');
+            setUploadProgress(`Uploading dossier ${groupIndex + 1} of ${groups.length} (${dossier})`);
+          }
+        };
+
+        const uploadRes = await postDossier();
+        if (!uploadRes.ok) {
+          const body = await uploadRes.json().catch(() => null);
+          const detail = typeof body?.detail === 'string' ? `: ${body.detail}` : '';
+          throw new Error(`Upload failed (${uploadRes.status})${detail}`);
+        }
 
         group.forEach(({ index }) => {
           updated[index] = { ...updated[index], status: 'success', progress: 100, error: undefined };
@@ -131,8 +172,6 @@ export function useFileUploader() {
           updated[index] = { ...updated[index], status: 'error', error: message };
         });
       } finally {
-        window.clearTimeout(timer);
-        activeControllerRef.current = null;
         setFiles([...updated]);
       }
     }
