@@ -1,0 +1,30 @@
+upstream iverif_backend {
+__IVERIF_SERVERS__
+}
+
+server {
+    listen 80;
+    listen 3000;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    client_max_body_size 1024m;
+
+    location /proxy/ {
+        rewrite ^/proxy/(.*)$ /$1 break;
+        proxy_pass https://iverif_backend;
+        proxy_ssl_server_name on;
+        proxy_ssl_name app.iverif.fr;
+        proxy_set_header Host app.iverif.fr;
+        proxy_set_header Authorization $http_authorization;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_request_buffering off;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
