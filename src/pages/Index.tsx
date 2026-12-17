@@ -238,7 +238,11 @@ const Index = () => {
                       {row.folders} folder{row.folders === 1 ? '' : 's'}
                     </div>
                   ))}
-                  <p>On approve, an existing lot with that folder name is used. A missing lot is created and the dossier is filed in it.</p>
+                  <p>
+                    The lot is the folder above each dossier, such as LOT 21 PARIS. The dossier is
+                    the folder that holds the PDFs, such as AROTCE BENAT - AXT-2026-11985-1. On
+                    approve, that lot is used or created, and those PDFs are uploaded together.
+                  </p>
                 </div>
               </div>
             )}

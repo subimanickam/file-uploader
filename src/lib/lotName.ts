@@ -15,8 +15,12 @@ export const isLotFolderName = (name: string) => {
   return NUMBERED_LOT.test(normalized) || PLACE_LOT.test(normalized);
 };
 
+const isGroupFolder = (normalized: string) =>
+  /^\d+\s+\S/.test(normalized) && !NUMBERED_LOT.test(normalized) && !PLACE_LOT.test(normalized);
+
 const isContainerFolder = (normalized: string, ignoredRoots: Set<string>) =>
   ignoredRoots.has(normalized) ||
+  isGroupFolder(normalized) ||
   normalized === 'new' ||
   normalized === 'bulk' ||
   normalized.startsWith('bulk ') ||

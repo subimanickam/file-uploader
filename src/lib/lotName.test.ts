@@ -22,6 +22,8 @@ describe('lot folder names', () => {
     );
     expect(isLotFolderName('drive-download-20261216T080941Z-1-001')).toBe(false);
     expect(isLotFolderName('bulk')).toBe(false);
+    expect(isLotFolderName('2 - ADRESSE SIRET')).toBe(false);
+    expect(isLotFolderName('AROTCE BENAT - AXT-2026-11985-1')).toBe(false);
   });
 });
 
@@ -40,6 +42,13 @@ describe('lotNameFromFolderPath', () => {
         'new/drive-download-20261216T080941Z-1-001/MARTINIQUE 14 BIS/SOCIETE'
       )
     ).toBe('MARTINIQUE 14 BIS');
+  });
+
+  it('uses LOT 21 PARIS as the lot and leaves the AXT folder as the dossier', () => {
+    const folderPath =
+      'DOSSIER CEE PIXEL/2 - ADRESSE SIRET/LOT 21 PARIS/AROTCE BENAT - AXT-2026-11985-1';
+    expect(lotNameFromFolderPath(folderPath)).toBe('LOT 21 PARIS');
+    expect(folderPath.split('/').pop()).toBe('AROTCE BENAT - AXT-2026-11985-1');
   });
 
   it('leaves dossiers that are not inside a lot folder unassigned', () => {
