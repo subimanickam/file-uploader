@@ -4,6 +4,7 @@ export interface IncompleteFolder {
   name: string;
   path: string;
   missing: string[];
+  lotName?: string;
 }
 
 const IGNORED_FILE_NAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini', '.localized']);
@@ -49,6 +50,7 @@ export function reviewDossiers(items: FileUploadItem[], docTypes: DocType[]) {
         name: group[0]?.groupKey || path.split('/').pop() || path,
         path,
         missing: missing.map((docType) => docType.name),
+        ...(group[0]?.lotName ? { lotName: group[0].lotName } : {}),
       });
     } else {
       ready.push(...group);

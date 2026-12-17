@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Upload } from 'lucide-react';
 import { isIgnoredUploadFile } from '@/lib/dossierReview';
+import { lotNameFromFolderPath } from '@/lib/lotName';
 import { DocType, FileUploadItem } from '@/types/upload';
 
 interface Props {
@@ -83,7 +84,7 @@ export function FolderUploader({
     return tokens.includes('ah') || normalizedValue.includes('ah signee');
   };
 
-  const isEtudeSyntheseFileName = (normalizedValue: string) => {
+  const isEnergyAuditFileName = (normalizedValue: string) => {
     const compact = normalizedValue.replace(/ /g, '');
     const tokens = normalizedValue.split(' ').filter(Boolean);
     return (
@@ -92,8 +93,12 @@ export function FolderUploader({
       normalizedValue.includes('etude synthese') ||
       normalizedValue.includes('synthese etude') ||
       normalizedValue.includes('etude de synthese') ||
+      normalizedValue.includes('etude rapport') ||
+      normalizedValue.includes('rapport etude') ||
       compact.includes('etudesynthese') ||
-      compact.includes('syntheseetude')
+      compact.includes('syntheseetude') ||
+      compact.includes('etuderapport') ||
+      compact.includes('rapportetude')
     );
   };
 
@@ -104,7 +109,7 @@ export function FolderUploader({
       if (attestationHonneur) return attestationHonneur;
     }
 
-    if (isEtudeSyntheseFileName(normalizedValue)) {
+    if (isEnergyAuditFileName(normalizedValue)) {
       const energyAudit =
         normalizedDocTypes.find(
           (docType) =>
@@ -235,12 +240,15 @@ export function FolderUploader({
         continue;
       }
 
+      const folderPath = path.split(/[\\/]/).slice(0, -1).join('/') || '(selected folder)';
       items.push({
         file,
         docTypeId: docTypeCode.id,
         docTypeCode: docTypeCode.code,
         groupKey: getGroupKey(path),
-        folderPath: path.split(/[\\/]/).slice(0, -1).join('/') || '(selected folder)',
+        folderPath,
+        lotName:
+          lotNameFromFolderPath(folderPath, [processId, processCode ?? '']) ?? undefined,
         status: 'pending',
         progress: 0,
       });

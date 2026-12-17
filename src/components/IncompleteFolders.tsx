@@ -18,6 +18,7 @@ export function IncompleteFolders({ folders, requiredCount }: Props) {
         <div key={folder.path} className="space-y-0.5">
           <div className="font-semibold text-foreground">Folder: {folder.name}</div>
           <div className="font-mono text-xs break-all text-muted-foreground">Path: {folder.path}</div>
+          {folder.lotName && <div className="text-foreground">Lot: {folder.lotName}</div>}
           <div className="text-destructive">Error: Missing {folder.missing.join(', ')}</div>
         </div>
       ))}

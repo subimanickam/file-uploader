@@ -135,6 +135,16 @@ const Index = () => {
   };
 
   const readyFolderCount = new Set(files.map((file) => file.folderPath || file.groupKey)).size;
+  const foldersByLot = new Map<string, Set<string>>();
+  for (const file of files) {
+    const lot = file.lotName ?? '';
+    const folders = foldersByLot.get(lot) ?? new Set<string>();
+    folders.add(file.folderPath || file.groupKey);
+    foldersByLot.set(lot, folders);
+  }
+  const lotRows = Array.from(foldersByLot.entries())
+    .map(([lot, folders]) => ({ lot, folders: folders.size }))
+    .sort((left, right) => left.lot.localeCompare(right.lot));
 
   return (
     <div className="min-h-screen bg-background">
@@ -208,11 +218,29 @@ const Index = () => {
               ))}
             </div>
             {files.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                {readyFolderCount} folder{readyFolderCount === 1 ? '' : 's'} ready, {files.length} PDF
-                {files.length === 1 ? '' : 's'}. Each folder contains all {processInfo.docTypes.length}{' '}
-                documents. The count on each card is the number of those PDFs.
-              </p>
+              <div className="text-sm text-muted-foreground space-y-2">
+                <p>
+                  {readyFolderCount} folder{readyFolderCount === 1 ? '' : 's'} ready, {files.length} PDF
+                  {files.length === 1 ? '' : 's'}. Each folder contains all {processInfo.docTypes.length}{' '}
+                  documents. The count on each card is the number of those PDFs.
+                </p>
+                <div className="rounded-lg border border-border bg-muted/40 p-3 space-y-1">
+                  {lotRows.map((row) => (
+                    <div key={row.lot || 'no-lot'}>
+                      {row.lot ? (
+                        <>
+                          Lot: <span className="font-medium text-foreground">{row.lot}</span>
+                        </>
+                      ) : (
+                        <span className="text-foreground">No lot folder</span>
+                      )}
+                      {' · '}
+                      {row.folders} folder{row.folders === 1 ? '' : 's'}
+                    </div>
+                  ))}
+                  <p>On approve, an existing lot with that folder name is used. A missing lot is created and the dossier is filed in it.</p>
+                </div>
+              </div>
             )}
             {incompleteFolders.length > 0 && (
               <IncompleteFolders folders={incompleteFolders} requiredCount={processInfo.docTypes.length} />

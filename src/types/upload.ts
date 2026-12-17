@@ -32,6 +32,7 @@ export interface FileUploadItem {
   docTypeCode: string;
   groupKey: string;
   folderPath: string;
+  lotName?: string;
   status: UploadStatus;
   progress: number;
   error?: string;

@@ -1,6 +1,7 @@
 import { useState, useCallback, useRef } from 'react';
 import { FileUploadItem } from '@/types/upload';
 import { API_CONFIG } from '@/config/api';
+import { matchLot, normalizeLotName } from '@/lib/lotName';
 
 export interface FailedDossier {
   folder: string;
@@ -28,6 +29,73 @@ const readDossierFile = async (file: File): Promise<File> => {
   const header = new TextDecoder('latin1').decode(bytes.slice(0, 1024));
   if (!header.includes('%PDF')) throw new Error('not a valid PDF (damaged or wrong format)');
   return new File([bytes], file.name, { type: 'application/pdf' });
+};
+
+interface LotRecord {
+  id: string;
+  name: string;
+}
+
+const readLotList = (payload: unknown): LotRecord[] => {
+  const list = Array.isArray(payload)
+    ? payload
+    : payload && typeof payload === 'object'
+      ? (payload as { lots?: unknown }).lots
+      : undefined;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item) => {
+    const lot = item as { id?: unknown; name?: unknown };
+    return typeof lot.id === 'string' && typeof lot.name === 'string'
+      ? [{ id: lot.id, name: lot.name }]
+      : [];
+  });
+};
+
+const findOrCreateLot = async (name: string, authToken: string, cache: Map<string, string>) => {
+  const key = normalizeLotName(name);
+  const cached = cache.get(key);
+  if (cached) return cached;
+
+  const headers = {
+    Authorization: `Bearer ${authToken}`,
+    Accept: 'application/json',
+  };
+
+  for (let page = 1; page <= 5; page += 1) {
+    const url = new URL(`${API_CONFIG.baseUrl}${API_CONFIG.lotsEndpoint}`, window.location.origin);
+    url.searchParams.set('search', name);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('limit', '100');
+    const response = await fetch(url.toString(), { headers });
+    if (!response.ok) throw new Error(`Lot lookup failed (${response.status})`);
+    const payload = await response.json().catch(() => null);
+    const lots = readLotList(payload);
+    const found = matchLot(lots, name);
+    if (found) {
+      cache.set(key, found.id);
+      return found.id;
+    }
+    const total =
+      payload && typeof payload === 'object' && typeof (payload as { total?: unknown }).total === 'number'
+        ? (payload as { total: number }).total
+        : lots.length;
+    if (page * 100 >= total) break;
+  }
+
+  const created = await fetch(`${API_CONFIG.baseUrl}${API_CONFIG.lotsEndpoint}`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name }),
+  });
+  if (!created.ok) {
+    const body = await created.json().catch(() => null);
+    const detail = typeof body?.detail === 'string' ? `: ${body.detail}` : '';
+    throw new Error(`Could not create lot "${name}" (${created.status})${detail}`);
+  }
+  const lot = (await created.json().catch(() => null)) as { id?: unknown } | null;
+  if (!lot || typeof lot.id !== 'string') throw new Error(`Could not create lot "${name}"`);
+  cache.set(key, lot.id);
+  return lot.id;
 };
 
 export function useFileUploader() {
@@ -101,6 +169,7 @@ export function useFileUploader() {
     );
     const groups = Object.values(groupedPending);
     const failures: FailedDossier[] = [];
+    const lotCache = new Map<string, string>();
 
     let stopped = false;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
@@ -150,6 +219,34 @@ export function useFileUploader() {
         continue;
       }
 
+      let lotId: string | undefined;
+      const lotName = group[0]?.file.lotName;
+      if (lotName) {
+        setUploadProgress(
+          `Checking lot ${lotName} for dossier ${groupIndex + 1} of ${groups.length} (${dossier})`
+        );
+        try {
+          lotId = await findOrCreateLot(lotName, authToken, lotCache);
+        } catch (err) {
+          const reason = (err as Error).message || `Could not use lot ${lotName}`;
+          failures.push({ folder, reason });
+          group.forEach(({ index }) => {
+            updated[index] = { ...updated[index], status: 'error', error: reason };
+          });
+          setFiles([...updated]);
+          continue;
+        }
+        if (stopRequestedRef.current) {
+          stopped = true;
+          group.forEach(({ index }) => {
+            updated[index] = { ...updated[index], status: 'pending', progress: 0, error: undefined };
+          });
+          setFiles([...updated]);
+          break;
+        }
+        setUploadProgress(`Uploading dossier ${groupIndex + 1} of ${groups.length} (${dossier})`);
+      }
+
       try {
         const formData = new FormData();
         const documents = group.map(({ file }, fileIndex) => {
@@ -164,6 +261,7 @@ export function useFileUploader() {
           JSON.stringify({
             process_id: processId,
             installer_id: installerId,
+            ...(lotId ? { lot_id: lotId } : {}),
             documents,
           })
         );

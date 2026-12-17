@@ -13,5 +13,6 @@ export const API_CONFIG = {
   processesEndpoint: '/api/processes',
   processInfoEndpoint: '/api/processes',
   documentTypesEndpoint: '/api/document-types',
+  lotsEndpoint: '/api/lots',
   uploadEndpoint: '/api/process-upload/direct',
 } as const;
