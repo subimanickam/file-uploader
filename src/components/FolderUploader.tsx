@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { Button } from '@/components/ui/button';
 import { Upload } from 'lucide-react';
+import { isIgnoredUploadFile } from '@/lib/dossierReview';
 import { DocType, FileUploadItem } from '@/types/upload';
 
 interface Props {
@@ -214,8 +215,9 @@ export function FolderUploader({
 
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
-      // System files such as .DS_Store, Thumbs.db and Office lock files are not documents.
-      if (!file.name.toLowerCase().endsWith('.pdf') || /^[.~]/.test(file.name)) {
+      const path = (file as File & { webkitRelativePath?: string }).webkitRelativePath || file.name;
+      // .DS_Store, Thumbs.db, Office lock files, and anything that is not a PDF are not documents.
+      if (isIgnoredUploadFile(file.name, path)) {
         ignored += 1;
         continue;
       }
@@ -223,7 +225,6 @@ export function FolderUploader({
         unmatched.push({ fileName: file.name, normalized: 'larger than 50 MB, not uploaded' });
         continue;
       }
-      const path = (file as any).webkitRelativePath || file.name;
       const fromFileName = getDocTypeFromFileName(file.name);
       const docTypeCode = fromFileName ?? findDocTypeCode(path);
       if (!docTypeCode) {
@@ -280,7 +281,7 @@ export function FolderUploader({
       </Button>
 
       <p className="text-xs text-muted-foreground">
-        Expected structure: <span className="font-mono">{processId}/{'{any folders}'}/{'{docTypeName}'}.{'{ext}'}</span>
+        Each dossier folder must contain every required PDF. .DS_Store and other system files are ignored. Nothing is uploaded until you approve.
       </p>
     </div>
   );

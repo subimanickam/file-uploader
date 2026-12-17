@@ -16,6 +16,9 @@ const statusIcon = {
 
 export function DocTypeCard({ docType, files }: Props) {
   const successCount = files.filter((f) => f.status === 'success').length;
+  const uploadStarted = files.some((file) => file.status !== 'pending');
+  const countLabel =
+    files.length === 0 ? 'No files' : uploadStarted ? `${successCount}/${files.length}` : String(files.length);
 
   return (
     <div className="rounded-lg border border-border bg-card p-4 space-y-3">
@@ -25,7 +28,7 @@ export function DocTypeCard({ docType, files }: Props) {
           <h3 className="font-semibold text-card-foreground">{docType.name}</h3>
         </div>
         <Badge variant={files.length === 0 ? 'secondary' : successCount === files.length && files.length > 0 ? 'default' : 'outline'}>
-          {files.length === 0 ? 'No files' : `${successCount}/${files.length}`}
+          {countLabel}
         </Badge>
       </div>
 

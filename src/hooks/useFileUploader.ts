@@ -53,7 +53,9 @@ export function useFileUploader() {
 
   const addFiles = useCallback((newFiles: FileUploadItem[]) => {
     setUploadError(null);
-    setFiles((prev) => [...prev, ...newFiles]);
+    setUploadProgress(null);
+    setFailedDossiers([]);
+    setFiles(newFiles);
   }, []);
 
   const clearFiles = useCallback(() => {

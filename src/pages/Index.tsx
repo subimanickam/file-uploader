@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ProcessIdInput } from '@/components/ProcessIdInput';
 import { DocTypeCard } from '@/components/DocTypeCard';
 import { FolderUploader } from '@/components/FolderUploader';
 import { useAuth } from '@/hooks/useAuth';
 import { useProcessInfo } from '@/hooks/useProcessInfo';
 import { useFileUploader } from '@/hooks/useFileUploader';
+import { IncompleteFolders } from '@/components/IncompleteFolders';
+import { IncompleteFolder, reviewDossiers } from '@/lib/dossierReview';
 import { Button } from '@/components/ui/button';
 import { AlertCircle, CloudUpload, RotateCcw, Server, Square } from 'lucide-react';
 
@@ -43,7 +45,7 @@ const Index = () => {
     unmatched: Array<{ fileName: string; normalized: string }>;
   } | null>(null);
   const [selectedInstallerName, setSelectedInstallerName] = useState('');
-  const autoUploadRequestedRef = useRef(false);
+  const [incompleteFolders, setIncompleteFolders] = useState<IncompleteFolder[]>([]);
   const uploadableCount = files.filter(
     (file) => file.status === 'pending' || file.status === 'error'
   ).length;
@@ -58,6 +60,7 @@ const Index = () => {
     clientCode?: string;
   }) => {
     clearFiles();
+    setIncompleteFolders([]);
     try {
       const token = await login({ email, password, clientCode });
       setSignedInUsers((current) => {
@@ -78,6 +81,7 @@ const Index = () => {
     if (!user) return;
     setActiveEmail(email);
     clearFiles();
+    setIncompleteFolders([]);
     clearProcess();
     setSelectedInstallerName('');
     setUploadError(null);
@@ -95,6 +99,7 @@ const Index = () => {
   }) => {
     if (!authToken) return;
     clearFiles();
+    setIncompleteFolders([]);
     setSelectedInstallerName(installerName);
     fetchProcessInfo(processId, installerId, authToken);
   };
@@ -110,29 +115,26 @@ const Index = () => {
   };
 
   const handleFilesSelected = (newFiles: typeof files) => {
-    if (newFiles.length === 0) {
+    if (!processInfo) return;
+    const review = reviewDossiers(newFiles, processInfo.docTypes);
+    setIncompleteFolders(review.incomplete);
+    if (review.ready.length === 0 && review.incomplete.length === 0) {
+      clearFiles();
       setUploadError(
-        'No files matched required doc types. Use .../docTypeName.pdf (filename should match backend doc name/code/alias).'
+        'No PDF documents matched the required types. .DS_Store and other system files are ignored.'
       );
       return;
     }
-    addFiles(newFiles);
+    addFiles(review.ready);
     setUploadError(null);
-    autoUploadRequestedRef.current = true;
   };
 
   const handleReset = () => {
     clearFiles();
+    setIncompleteFolders([]);
   };
 
-  useEffect(() => {
-    if (!processInfo || !authToken || uploading || !autoUploadRequestedRef.current) return;
-    const hasPendingFiles = files.some((file) => file.status === 'pending');
-    if (!hasPendingFiles) return;
-
-    autoUploadRequestedRef.current = false;
-    uploadAll(processInfo.processId, processInfo.installerId, authToken);
-  }, [authToken, files, processInfo, uploadAll, uploading]);
+  const readyFolderCount = new Set(files.map((file) => file.folderPath || file.groupKey)).size;
 
   return (
     <div className="min-h-screen bg-background">
@@ -205,6 +207,16 @@ const Index = () => {
                 />
               ))}
             </div>
+            {files.length > 0 && (
+              <p className="text-sm text-muted-foreground">
+                {readyFolderCount} folder{readyFolderCount === 1 ? '' : 's'} ready, {files.length} PDF
+                {files.length === 1 ? '' : 's'}. Each folder contains all {processInfo.docTypes.length}{' '}
+                documents. The count on each card is the number of those PDFs.
+              </p>
+            )}
+            {incompleteFolders.length > 0 && (
+              <IncompleteFolders folders={incompleteFolders} requiredCount={processInfo.docTypes.length} />
+            )}
           </section>
         )}
 
@@ -248,7 +260,7 @@ const Index = () => {
                   Selected: <span className="font-mono text-foreground">{selectionDebug.totalSelected}</span> |
                   Matched: <span className="font-mono text-foreground"> {selectionDebug.matched}</span> |
                   Unmatched: <span className="font-mono text-foreground"> {selectionDebug.totalSelected - selectionDebug.matched - selectionDebug.ignored}</span> |
-                  Ignored (not PDF): <span className="font-mono text-foreground"> {selectionDebug.ignored}</span>
+                  Ignored (.DS_Store and other non-PDFs): <span className="font-mono text-foreground"> {selectionDebug.ignored}</span>
                 </div>
                 {selectionDebug.unmatched.length > 0 && (
                   <div className="max-h-32 overflow-auto space-y-0.5">
@@ -274,7 +286,7 @@ const Index = () => {
                     ? uploadProgress ?? 'Uploading...'
                     : uploadableCount === 0
                       ? 'All files uploaded'
-                      : `Upload ${uploadableCount} file(s)`}
+                      : `Approve and upload ${readyFolderCount} folder${readyFolderCount === 1 ? '' : 's'}`}
                 </Button>
                 {uploading && (
                   <Button variant="destructive" onClick={stopUpload}>
