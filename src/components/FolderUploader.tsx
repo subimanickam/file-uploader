@@ -11,9 +11,13 @@ interface Props {
   onSelectionDebug?: (debug: {
     totalSelected: number;
     matched: number;
+    ignored: number;
     unmatched: Array<{ fileName: string; normalized: string }>;
   }) => void;
 }
+
+// CEE stores only PDFs and silently drops files above its 50 MB limit.
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export function FolderUploader({
   processId,
@@ -206,9 +210,19 @@ export function FolderUploader({
 
     const items: FileUploadItem[] = [];
     const unmatched: Array<{ fileName: string; normalized: string }> = [];
+    let ignored = 0;
 
     for (let i = 0; i < fileList.length; i++) {
       const file = fileList[i];
+      // System files such as .DS_Store, Thumbs.db and Office lock files are not documents.
+      if (!file.name.toLowerCase().endsWith('.pdf') || /^[.~]/.test(file.name)) {
+        ignored += 1;
+        continue;
+      }
+      if (file.size > MAX_FILE_BYTES) {
+        unmatched.push({ fileName: file.name, normalized: 'larger than 50 MB, not uploaded' });
+        continue;
+      }
       const path = (file as any).webkitRelativePath || file.name;
       const fromFileName = getDocTypeFromFileName(file.name);
       const docTypeCode = fromFileName ?? findDocTypeCode(path);
@@ -233,6 +247,7 @@ export function FolderUploader({
     onSelectionDebug?.({
       totalSelected: fileList.length,
       matched: items.length,
+      ignored,
       unmatched: unmatched.slice(0, 20),
     });
     onFilesSelected(items);

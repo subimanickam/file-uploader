@@ -38,6 +38,7 @@ const Index = () => {
   const [selectionDebug, setSelectionDebug] = useState<{
     totalSelected: number;
     matched: number;
+    ignored: number;
     unmatched: Array<{ fileName: string; normalized: string }>;
   } | null>(null);
   const [selectedInstallerName, setSelectedInstallerName] = useState('');
@@ -235,7 +236,8 @@ const Index = () => {
                 <div>
                   Selected: <span className="font-mono text-foreground">{selectionDebug.totalSelected}</span> |
                   Matched: <span className="font-mono text-foreground"> {selectionDebug.matched}</span> |
-                  Unmatched: <span className="font-mono text-foreground"> {selectionDebug.totalSelected - selectionDebug.matched}</span>
+                  Unmatched: <span className="font-mono text-foreground"> {selectionDebug.totalSelected - selectionDebug.matched - selectionDebug.ignored}</span> |
+                  Ignored (not PDF): <span className="font-mono text-foreground"> {selectionDebug.ignored}</span>
                 </div>
                 {selectionDebug.unmatched.length > 0 && (
                   <div className="max-h-32 overflow-auto space-y-0.5">

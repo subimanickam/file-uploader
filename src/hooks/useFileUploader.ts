@@ -163,10 +163,13 @@ export function useFileUploader() {
           });
           break;
         }
+        // The browser reports a dropped connection as a TypeError; CEE may or may not have the dossier.
         const message =
           err?.name === 'AbortError'
             ? 'Timed out after 2 minutes'
-            : err?.message || 'Upload failed';
+            : err instanceof TypeError
+              ? 'Connection to CEE dropped. Check CEE for this dossier before pressing Upload again'
+              : err?.message || 'Upload failed';
         failures.push(`${dossier}: ${message}`);
         group.forEach(({ index }) => {
           updated[index] = { ...updated[index], status: 'error', error: message };
