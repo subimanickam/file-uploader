@@ -2,11 +2,40 @@ import { useState, useCallback, useRef } from 'react';
 import { FileUploadItem } from '@/types/upload';
 import { API_CONFIG } from '@/config/api';
 
+export interface FailedDossier {
+  folder: string;
+  reason: string;
+}
+
+const readFailure = (err: unknown) => {
+  const name = (err as DOMException | undefined)?.name;
+  if (name === 'NotFoundError') return 'file no longer exists at this path';
+  if (name === 'NotReadableError') {
+    return 'file could not be read (changed, moved, or still syncing from cloud storage)';
+  }
+  return (err as Error | undefined)?.message || 'file could not be read';
+};
+
+// Read every file before sending so one unreadable file never leaves CEE with a partial dossier.
+const readDossierFile = async (file: File): Promise<File> => {
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch (err) {
+    throw new Error(readFailure(err));
+  }
+  if (bytes.byteLength === 0) throw new Error('file is empty');
+  const header = new TextDecoder('latin1').decode(bytes.slice(0, 1024));
+  if (!header.includes('%PDF')) throw new Error('not a valid PDF (damaged or wrong format)');
+  return new File([bytes], file.name, { type: 'application/pdf' });
+};
+
 export function useFileUploader() {
   const [files, setFiles] = useState<FileUploadItem[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [failedDossiers, setFailedDossiers] = useState<FailedDossier[]>([]);
   const dossierTimeoutMs = 120000;
   const defaultRetryAfterSeconds = 60;
   const stopRequestedRef = useRef(false);
@@ -31,6 +60,7 @@ export function useFileUploader() {
     setFiles([]);
     setUploadError(null);
     setUploadProgress(null);
+    setFailedDossiers([]);
   }, []);
 
   const stopUpload = useCallback(() => {
@@ -55,10 +85,12 @@ export function useFileUploader() {
     stopRequestedRef.current = false;
     setUploading(true);
     setUploadError(null);
+    setFailedDossiers([]);
     const updated = [...files];
     const groupedPending = pendingIndexes.reduce(
       (acc, current) => {
-        const key = current.file.groupKey || 'default';
+        // Same-named folders under different parents are different dossiers.
+        const key = current.file.folderPath || current.file.groupKey || 'default';
         if (!acc[key]) acc[key] = [];
         acc[key].push(current);
         return acc;
@@ -66,7 +98,7 @@ export function useFileUploader() {
       {} as Record<string, typeof pendingIndexes>
     );
     const groups = Object.values(groupedPending);
-    const failures: string[] = [];
+    const failures: FailedDossier[] = [];
 
     let stopped = false;
     for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
@@ -91,10 +123,35 @@ export function useFileUploader() {
         break;
       }
 
+      const folder = group[0]?.file.folderPath || dossier;
+      const readyFiles: File[] = [];
+      let badFile: { name: string; reason: string } | null = null;
+      for (const { file } of group) {
+        try {
+          readyFiles.push(await readDossierFile(file.file));
+        } catch (err) {
+          badFile = { name: file.file.name, reason: (err as Error).message };
+          break;
+        }
+      }
+      if (badFile) {
+        const { name, reason } = badFile;
+        failures.push({ folder, reason: `${name}: ${reason}. Dossier not uploaded.` });
+        group.forEach(({ index, file }) => {
+          updated[index] = {
+            ...updated[index],
+            status: 'error',
+            error: file.file.name === name ? reason : `Not uploaded: ${name} failed`,
+          };
+        });
+        setFiles([...updated]);
+        continue;
+      }
+
       try {
         const formData = new FormData();
         const documents = group.map(({ file }, fileIndex) => {
-          formData.append('files', file.file);
+          formData.append('files', readyFiles[fileIndex]);
           return {
             document_type_id: file.docTypeId,
             file_index: fileIndex,
@@ -170,7 +227,7 @@ export function useFileUploader() {
             : err instanceof TypeError
               ? 'Connection to CEE dropped. Check CEE for this dossier before pressing Upload again'
               : err?.message || 'Upload failed';
-        failures.push(`${dossier}: ${message}`);
+        failures.push({ folder, reason: message });
         group.forEach(({ index }) => {
           updated[index] = { ...updated[index], status: 'error', error: message };
         });
@@ -181,11 +238,12 @@ export function useFileUploader() {
 
     stopRequestedRef.current = false;
     setUploadProgress(null);
+    setFailedDossiers(failures);
     setUploadError(
       stopped
         ? 'Upload stopped. Files already sent stay uploaded. Press Upload to continue the rest.'
         : failures.length > 0
-          ? `${failures.length} dossier(s) failed. ${failures.slice(0, 3).join(' | ')}`
+          ? `${failures.length} dossier(s) were not uploaded. See the folders below.`
           : null
     );
     setUploading(false);
@@ -201,5 +259,6 @@ export function useFileUploader() {
     uploadProgress,
     uploadError,
     setUploadError,
+    failedDossiers,
   };
 }

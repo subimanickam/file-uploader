@@ -239,6 +239,7 @@ export function FolderUploader({
         docTypeId: docTypeCode.id,
         docTypeCode: docTypeCode.code,
         groupKey: getGroupKey(path),
+        folderPath: path.split(/[\\/]/).slice(0, -1).join('/') || '(selected folder)',
         status: 'pending',
         progress: 0,
       });

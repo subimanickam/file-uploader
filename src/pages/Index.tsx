@@ -31,6 +31,7 @@ const Index = () => {
     uploadProgress,
     uploadError,
     setUploadError,
+    failedDossiers,
   } = useFileUploader();
   const [signedInUsers, setSignedInUsers] = useState<Array<{ email: string; token: string }>>([]);
   const [activeEmail, setActiveEmail] = useState('');
@@ -229,6 +230,16 @@ const Index = () => {
               <div className="flex items-center gap-2 text-sm text-destructive bg-destructive/10 rounded-lg p-3">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 {uploadError}
+              </div>
+            )}
+            {failedDossiers.length > 0 && (
+              <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm space-y-2 max-h-64 overflow-auto">
+                {failedDossiers.map((failure) => (
+                  <div key={failure.folder}>
+                    <div className="font-mono text-foreground break-all">{failure.folder}</div>
+                    <div className="text-destructive">{failure.reason}</div>
+                  </div>
+                ))}
               </div>
             )}
             {selectionDebug && (

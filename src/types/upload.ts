@@ -31,6 +31,7 @@ export interface FileUploadItem {
   docTypeId: string;
   docTypeCode: string;
   groupKey: string;
+  folderPath: string;
   status: UploadStatus;
   progress: number;
   error?: string;
